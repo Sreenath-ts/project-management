@@ -26,7 +26,10 @@
         <form id="createProjectForm">
             <div class="form-group">
                 <label for="projectName">Project Name *</label>
-                <input type="text" id="projectName" name="name" required>
+                <input type="text" id="projectName" name="name" required
+                 pattern=".*\S.*"
+                 title="Project name cannot be empty or only spaces"
+                 >
             </div>
             
             <div class="form-group">
