@@ -1,0 +1,143 @@
+<%- include('partials/header', { title: 'Dashboard', user: user }) %>
+
+<div class="dashboard">
+    <div class="dashboard-header">
+        <h1>Welcome, <%= user.name %>!</h1>
+        <p class="subtitle">Manage your projects and tasks efficiently</p>
+    </div>
+
+    <div class="stats-grid">
+        <div class="stat-card">
+            <div class="stat-icon">📊</div>
+            <div class="stat-content">
+                <h3 id="projectCount">0</h3>
+                <p>Total Projects</p>
+            </div>
+        </div>
+        
+        <div class="stat-card">
+            <div class="stat-icon">✓</div>
+            <div class="stat-content">
+                <h3 id="taskCount">0</h3>
+                <p>Total Tasks</p>
+            </div>
+        </div>
+        
+        <div class="stat-card">
+            <div class="stat-icon">⏳</div>
+            <div class="stat-content">
+                <h3 id="pendingCount">0</h3>
+                <p>Pending Tasks</p>
+            </div>
+        </div>
+        
+        <div class="stat-card">
+            <div class="stat-icon">🎯</div>
+            <div class="stat-content">
+                <h3 id="completedCount">0</h3>
+                <p>Completed</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="action-buttons">
+        <a href="/projects" class="btn btn-primary">View All Projects</a>
+        <% if (user.role === 'admin') { %>
+        <button id="createProjectBtn" class="btn btn-success">Create New Project</button>
+        <% } %>
+    </div>
+
+    <div class="recent-activity">
+        <h2>Recent Projects</h2>
+        <div id="recentProjects" class="project-grid">
+            <p class="loading">Loading projects...</p>
+        </div>
+    </div>
+</div>
+
+<script>
+$(document).ready(function() {
+    loadDashboardData();
+    
+    function loadDashboardData() {
+        $.ajax({
+            url: '/api/projects',
+            method: 'GET',
+            success: function(response) {
+                const projects = response.projects;
+                $('#projectCount').text(projects.length);
+                
+                // Display recent projects
+                if (projects.length === 0) {
+                    $('#recentProjects').html('<p class="empty-state">No projects yet. Create one to get started!</p>');
+                } else {
+                    let projectsHtml = '';
+                    projects.slice(0, 6).forEach(project => {
+                        projectsHtml += `
+                            <div class="project-card" onclick="window.location.href='/projects/${project.id}'">
+                                <h3>${escapeHtml(project.name)}</h3>
+                                <p>${escapeHtml(project.description || 'No description')}</p>
+                                <div class="project-meta">
+                                    <small>Created by: ${escapeHtml(project.creator_name || 'Unknown')}</small>
+                                </div>
+                            </div>
+                        `;
+                    });
+                    $('#recentProjects').html(projectsHtml);
+                }
+                
+                // Load task statistics
+                loadTaskStats(projects);
+            },
+            error: function() {
+                $('#recentProjects').html('<p class="error">Error loading projects</p>');
+            }
+        });
+    }
+    
+    function loadTaskStats(projects) {
+        let totalTasks = 0;
+        let pendingTasks = 0;
+        let completedTasks = 0;
+        let completed = 0;
+        
+        projects.forEach(project => {
+            $.ajax({
+                url: `/api/projects/${project.id}/tasks`,
+                method: 'GET',
+                success: function(response) {
+                    const tasks = response.tasks;
+                    totalTasks += tasks.length;
+                    
+                    tasks.forEach(task => {
+                        if (task.status === 'done') {
+                            completedTasks++;
+                        } else {
+                            pendingTasks++;
+                        }
+                    });
+                    
+                    completed++;
+                    if (completed === projects.length) {
+                        $('#taskCount').text(totalTasks);
+                        $('#pendingCount').text(pendingTasks);
+                        $('#completedCount').text(completedTasks);
+                    }
+                }
+            });
+        });
+        
+        if (projects.length === 0) {
+            $('#taskCount').text(0);
+            $('#pendingCount').text(0);
+            $('#completedCount').text(0);
+        }
+    }
+    
+    $('#createProjectBtn').on('click', function() {
+        window.location.href = '/projects?create=true';
+    });
+});
+</script>
+
+<%- include('partials/footer') %>

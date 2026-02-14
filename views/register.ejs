@@ -1,0 +1,78 @@
+<%- include('partials/header', { title: 'Register', user: null }) %>
+
+<div class="auth-container">
+    <div class="auth-card">
+        <h1>Register</h1>
+        
+        <div id="errorMessage" class="alert alert-error" style="display: none;"></div>
+        <div id="successMessage" class="alert alert-success" style="display: none;"></div>
+        
+        <form id="registerForm">
+            <div class="form-group">
+                <label for="name">Full Name</label>
+                <input type="text" id="name" name="name" required>
+            </div>
+            
+            <div class="form-group">
+                <label for="email">Email</label>
+                <input type="email" id="email" name="email" required>
+            </div>
+            
+            <div class="form-group">
+                <label for="password">Password</label>
+                <input type="password" id="password" name="password" required minlength="6">
+            </div>
+            
+            <div class="form-group">
+                <label for="role">Role</label>
+                <select id="role" name="role">
+                    <option value="member">Member</option>
+                    <option value="admin">Admin</option>
+                </select>
+            </div>
+            
+            <button type="submit" class="btn btn-primary btn-block">Register</button>
+        </form>
+        
+        <p class="auth-footer">
+            Already have an account? <a href="/login">Login here</a>
+        </p>
+    </div>
+</div>
+
+<script>
+$(document).ready(function() {
+    $('#registerForm').on('submit', function(e) {
+        e.preventDefault();
+        
+        const formData = {
+            name: $('#name').val(),
+            email: $('#email').val(),
+            password: $('#password').val(),
+            role: $('#role').val()
+        };
+        
+        $.ajax({
+            url: '/api/auth/register',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify(formData),
+            success: function(response) {
+                $('#successMessage').text(response.message + ' Redirecting to login...').show();
+                $('#errorMessage').hide();
+                $('#registerForm')[0].reset();
+                setTimeout(() => {
+                    window.location.href = '/login';
+                }, 1500);
+            },
+            error: function(xhr) {
+                const error = xhr.responseJSON;
+                $('#errorMessage').text(error.message || 'Registration failed').show();
+                $('#successMessage').hide();
+            }
+        });
+    });
+});
+</script>
+
+<%- include('partials/footer') %>

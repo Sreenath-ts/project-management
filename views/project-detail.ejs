@@ -1,0 +1,400 @@
+<%- include('partials/header', { title: 'Project Details', user: user }) %>
+
+<div class="project-detail">
+    <div class="page-header">
+        <div>
+            <a href="/projects" class="back-link">← Back to Projects</a>
+            <h1 id="projectName">Loading...</h1>
+            <p id="projectDescription" class="subtitle"></p>
+        </div>
+        <div class="header-actions">
+            <button id="createTaskBtn" class="btn btn-primary">+ Create Task</button>
+            <% if (user.role === 'admin') { %>
+            <button id="manageMembersBtn" class="btn btn-secondary">Manage Members</button>
+            <% } %>
+        </div>
+    </div>
+
+    <div id="errorMessage" class="alert alert-error" style="display: none;"></div>
+    <div id="successMessage" class="alert alert-success" style="display: none;"></div>
+
+    <!-- Project Info -->
+    <div class="project-info-card">
+        <div class="info-row">
+            <strong>Created by:</strong>
+            <span id="creatorName">-</span>
+        </div>
+        <div class="info-row">
+            <strong>Members:</strong>
+            <span id="membersList">-</span>
+        </div>
+    </div>
+
+    <!-- Task Board -->
+    <div class="task-board">
+        <div class="task-column">
+            <h3 class="column-header todo-header">
+                <span>📋 To Do</span>
+                <span class="task-count" id="todoCount">0</span>
+            </h3>
+            <div id="todoTasks" class="task-list">
+                <p class="empty-state">No tasks</p>
+            </div>
+        </div>
+
+        <div class="task-column">
+            <h3 class="column-header progress-header">
+                <span>🔄 In Progress</span>
+                <span class="task-count" id="progressCount">0</span>
+            </h3>
+            <div id="progressTasks" class="task-list">
+                <p class="empty-state">No tasks</p>
+            </div>
+        </div>
+
+        <div class="task-column">
+            <h3 class="column-header done-header">
+                <span>✅ Done</span>
+                <span class="task-count" id="doneCount">0</span>
+            </h3>
+            <div id="doneTasks" class="task-list">
+                <p class="empty-state">No tasks</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Create Task Modal -->
+<div id="createTaskModal" class="modal">
+    <div class="modal-content">
+        <span class="close">&times;</span>
+        <h2>Create New Task</h2>
+        
+        <form id="createTaskForm">
+            <div class="form-group">
+                <label for="taskTitle">Task Title *</label>
+                <input type="text" id="taskTitle" name="title" required>
+            </div>
+            
+            <div class="form-group">
+                <label for="taskDescription">Description</label>
+                <textarea id="taskDescription" name="description" rows="4"></textarea>
+            </div>
+            
+            <div class="modal-actions">
+                <button type="button" class="btn btn-secondary closeModal">Cancel</button>
+                <button type="submit" class="btn btn-primary">Create Task</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Manage Members Modal -->
+<% if (user.role === 'admin') { %>
+<div id="manageMembersModal" class="modal">
+    <div class="modal-content">
+        <span class="close">&times;</span>
+        <h2>Manage Project Members</h2>
+        
+        <div class="form-group">
+            <label for="memberSelect">Add Member</label>
+            <select id="memberSelect" class="form-control">
+                <option value="">Select a member...</option>
+            </select>
+            <button id="addMemberBtn" class="btn btn-primary btn-sm" style="margin-top: 10px;">Add Member</button>
+        </div>
+        
+        <h3 style="margin-top: 20px;">Current Members</h3>
+        <div id="currentMembers" class="members-list">
+            <p class="loading">Loading members...</p>
+        </div>
+        
+        <div class="modal-actions">
+            <button type="button" class="btn btn-secondary closeModal">Close</button>
+        </div>
+    </div>
+</div>
+<% } %>
+
+<script>
+const projectId = window.location.pathname.split('/').pop();
+
+$(document).ready(function() {
+    loadProjectDetails();
+    loadTasks();
+    
+    function loadProjectDetails() {
+        $.ajax({
+            url: `/api/projects/${projectId}`,
+            method: 'GET',
+            success: function(response) {
+                const project = response.project;
+                $('#projectName').text(project.name);
+                $('#projectDescription').text(project.description || 'No description');
+                $('#creatorName').text(project.creator_name || 'Unknown');
+                
+                if (project.members && project.members.length > 0) {
+                    const memberNames = project.members.map(m => m.name).join(', ');
+                    $('#membersList').text(memberNames);
+                } else {
+                    $('#membersList').text('No members assigned');
+                }
+            },
+            error: function(xhr) {
+                showError('Error loading project details');
+                setTimeout(() => window.location.href = '/projects', 2000);
+            }
+        });
+    }
+    
+    function loadTasks() {
+        $.ajax({
+            url: `/api/projects/${projectId}/tasks`,
+            method: 'GET',
+            success: function(response) {
+                displayTasks(response.tasks);
+            },
+            error: function() {
+                showError('Error loading tasks');
+            }
+        });
+    }
+    
+    function displayTasks(tasks) {
+        const todoTasks = tasks.filter(t => t.status === 'todo');
+        const progressTasks = tasks.filter(t => t.status === 'in_progress');
+        const doneTasks = tasks.filter(t => t.status === 'done');
+        
+        $('#todoCount').text(todoTasks.length);
+        $('#progressCount').text(progressTasks.length);
+        $('#doneCount').text(doneTasks.length);
+        
+        renderTaskList('todoTasks', todoTasks);
+        renderTaskList('progressTasks', progressTasks);
+        renderTaskList('doneTasks', doneTasks);
+    }
+    
+    function renderTaskList(containerId, tasks) {
+        const container = $(`#${containerId}`);
+        
+        if (tasks.length === 0) {
+            container.html('<p class="empty-state">No tasks</p>');
+            return;
+        }
+        
+        let html = '';
+        tasks.forEach(task => {
+            const validTransitions = getValidTransitions(task.status);
+            let statusButtons = '';
+            
+            validTransitions.forEach(status => {
+                const btnClass = status === 'todo' ? 'btn-secondary' : status === 'in_progress' ? 'btn-warning' : 'btn-success';
+                const label = status === 'todo' ? 'To Do' : status === 'in_progress' ? 'In Progress' : 'Done';
+                statusButtons += `<button class="btn btn-xs ${btnClass} change-status" data-id="${task.id}" data-status="${status}">${label}</button>`;
+            });
+            
+            html += `
+                <div class="task-card">
+                    <h4>${escapeHtml(task.title)}</h4>
+                    <p>${escapeHtml(task.description || 'No description')}</p>
+                    <div class="task-meta">
+                        <small>Created by: ${escapeHtml(task.creator_name || 'Unknown')}</small>
+                    </div>
+                    <div class="task-actions">
+                        ${statusButtons}
+                    </div>
+                </div>
+            `;
+        });
+        
+        container.html(html);
+        
+        // Attach status change handlers
+        $('.change-status').on('click', function() {
+            const taskId = $(this).data('id');
+            const newStatus = $(this).data('status');
+            updateTaskStatus(taskId, newStatus);
+        });
+    }
+    
+    function getValidTransitions(currentStatus) {
+        const transitions = {
+            'todo': ['in_progress'],
+            'in_progress': ['todo', 'done'],
+            'done': []
+        };
+        return transitions[currentStatus] || [];
+    }
+    
+    function updateTaskStatus(taskId, newStatus) {
+        $.ajax({
+            url: `/api/tasks/${taskId}/status`,
+            method: 'PATCH',
+            contentType: 'application/json',
+            data: JSON.stringify({ status: newStatus }),
+            success: function(response) {
+                showSuccess('Task status updated');
+                loadTasks();
+            },
+            error: function(xhr) {
+                showError(xhr.responseJSON?.message || 'Error updating task status');
+            }
+        });
+    }
+    
+    // Create Task Modal
+    const taskModal = $('#createTaskModal');
+    
+    $('#createTaskBtn').on('click', function() {
+        taskModal.show();
+    });
+    
+    $('#createTaskModal .close, #createTaskModal .closeModal').on('click', function() {
+        taskModal.hide();
+    });
+    
+    $('#createTaskForm').on('submit', function(e) {
+        e.preventDefault();
+        
+        const formData = {
+            title: $('#taskTitle').val(),
+            description: $('#taskDescription').val()
+        };
+        
+        $.ajax({
+            url: `/api/projects/${projectId}/tasks`,
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify(formData),
+            success: function(response) {
+                showSuccess(response.message);
+                $('#createTaskForm')[0].reset();
+                taskModal.hide();
+                loadTasks();
+            },
+            error: function(xhr) {
+                showError(xhr.responseJSON?.message || 'Error creating task');
+            }
+        });
+    });
+    
+    <% if (user.role === 'admin') { %>
+    // Manage Members Modal
+    const membersModal = $('#manageMembersModal');
+    
+    $('#manageMembersBtn').on('click', function() {
+        loadAllMembers();
+        loadCurrentMembers();
+        membersModal.show();
+    });
+    
+    $('#manageMembersModal .close, #manageMembersModal .closeModal').on('click', function() {
+        membersModal.hide();
+    });
+    
+    function loadAllMembers() {
+        $.ajax({
+            url: '/api/users/members',
+            method: 'GET',
+            success: function(response) {
+                let options = '<option value="">Select a member...</option>';
+                response.members.forEach(member => {
+                    options += `<option value="${member.id}">${member.name} (${member.email})</option>`;
+                });
+                $('#memberSelect').html(options);
+            }
+        });
+    }
+    
+    function loadCurrentMembers() {
+        $.ajax({
+            url: `/api/projects/${projectId}/members`,
+            method: 'GET',
+            success: function(response) {
+                if (response.members.length === 0) {
+                    $('#currentMembers').html('<p class="empty-state">No members assigned</p>');
+                    return;
+                }
+                
+                let html = '<ul class="member-list">';
+                response.members.forEach(member => {
+                    html += `
+                        <li class="member-item">
+                            <span>${escapeHtml(member.name)} (${escapeHtml(member.email)})</span>
+                            <button class="btn btn-xs btn-danger remove-member" data-id="${member.id}">Remove</button>
+                        </li>
+                    `;
+                });
+                html += '</ul>';
+                $('#currentMembers').html(html);
+                
+                $('.remove-member').on('click', function() {
+                    const userId = $(this).data('id');
+                    if (confirm('Remove this member from the project?')) {
+                        removeMember(userId);
+                    }
+                });
+            }
+        });
+    }
+    
+    $('#addMemberBtn').on('click', function() {
+        const userId = $('#memberSelect').val();
+        if (!userId) {
+            showError('Please select a member');
+            return;
+        }
+        
+        $.ajax({
+            url: `/api/projects/${projectId}/members`,
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({ userId: parseInt(userId) }),
+            success: function(response) {
+                showSuccess(response.message);
+                loadCurrentMembers();
+                loadProjectDetails();
+                $('#memberSelect').val('');
+            },
+            error: function(xhr) {
+                showError(xhr.responseJSON?.message || 'Error adding member');
+            }
+        });
+    });
+    
+    function removeMember(userId) {
+        $.ajax({
+            url: `/api/projects/${projectId}/members/${userId}`,
+            method: 'DELETE',
+            success: function(response) {
+                showSuccess(response.message);
+                loadCurrentMembers();
+                loadProjectDetails();
+            },
+            error: function(xhr) {
+                showError(xhr.responseJSON?.message || 'Error removing member');
+            }
+        });
+    }
+    <% } %>
+    
+    $(window).on('click', function(e) {
+        if ($(e.target).is('.modal')) {
+            $('.modal').hide();
+        }
+    });
+    
+    function showSuccess(message) {
+        $('#successMessage').text(message).show();
+        $('#errorMessage').hide();
+        setTimeout(() => $('#successMessage').hide(), 3000);
+    }
+    
+    function showError(message) {
+        $('#errorMessage').text(message).show();
+        $('#successMessage').hide();
+    }
+});
+</script>
+
+<%- include('partials/footer') %>
