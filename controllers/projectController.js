@@ -49,7 +49,7 @@ exports.createProject = async (req, res) => {
   try {
     const { name, description } = req.body;
 
-    if (!name) {
+    if (!name || !name.trim()) {
       return sendError(res, 'Project name is required.', 400);
     }
 

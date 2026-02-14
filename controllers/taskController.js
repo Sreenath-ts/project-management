@@ -28,7 +28,7 @@ exports.createTask = async (req, res) => {
     const { projectId } = req.params;
     const { title, description } = req.body;
 
-    if (!title) {
+    if (!title || !title.trim()) {
       return sendError(res, 'Task title is required.', 400);
     }
 

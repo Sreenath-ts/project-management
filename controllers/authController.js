@@ -7,16 +7,41 @@ exports.register = async (req, res) => {
   try {
     const { email, password, name, role } = req.body;
 
-    if (!email || !password || !name) {
-      return sendError(res, 'Email, password, and name are required.', 400);
+    // Validate required fields
+    if (!email || !email.trim()) {
+      return sendError(res, 'Email is required.', 400);
     }
 
-    const existingUser = await User.findByEmail(email);
+    if (!password || !password.trim()) {
+      return sendError(res, 'Password is required.', 400);
+    }
+
+    if (!name || !name.trim()) {
+      return sendError(res, 'Name is required.', 400);
+    }
+
+    // Validate email format
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email.trim())) {
+      return sendError(res, 'Invalid email format.', 400);
+    }
+
+    // Validate password length
+    if (password.length < 6) {
+      return sendError(res, 'Password must be at least 6 characters long.', 400);
+    }
+
+    const existingUser = await User.findByEmail(email.trim());
     if (existingUser) {
       return sendError(res, 'User with this email already exists.', 400);
     }
 
-    const user = await User.create({ email, password, name, role: role || 'member' });
+    const user = await User.create({
+       email:email.trim().toLowerCase(), 
+       password, 
+       name, 
+       role: role || 'member' 
+      });
 
     sendSuccess(res, {
       user: {
