@@ -4,13 +4,22 @@
 This repository contains the backend implementation for the TaskFlow assignment.  
 It provides JWT-based authentication, project management, task management, role-safe access control, migration-based PostgreSQL schema management, and Dockerized local setup.
 
-Tech stack:
-- Node.js + Express
-- PostgreSQL (`pg`)
-- JWT (`jsonwebtoken`)
-- Password hashing with bcrypt (cost `12`)
-- Schema validation with Zod
-- Docker + Docker Compose
+## 🛠 Technology Stack
+
+**Core Language & Runtime:**
+- **JavaScript (ES6+)**: The primary programming language used.
+- **Node.js**: The reliable JavaScript runtime environment executing the backend logic.
+
+**Libraries & Frameworks:**
+- **Express (`express`)**: A fast, unopinionated, and minimalist web framework for Node.js used for API routing and middleware.
+- **PostgreSQL (`pg`)**: The robust relational database used for data persistence. The `pg` (node-postgres) client is used for executing raw SQL queries without an ORM.
+- **Zod (`zod`)**: Used for robust, declaration-based schema validation of all incoming API requests.
+- **JSON Web Token (`jsonwebtoken`)**: Used for secure, stateless user authentication and issuing access tokens.
+- **Bcrypt (`bcrypt`)**: Employed for secure password hashing (cost factor 12) and verification.
+
+
+**Infrastructure & Tooling:**
+- **Docker & Docker Compose**: Used for containerization, providing a consistent local development setup that automatically provisions the database.
 
 ## 2) Architecture Decisions
 - **Thin controllers, model-driven DB access**: controllers handle request/response flow; all SQL is isolated in `models/`.
