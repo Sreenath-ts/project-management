@@ -1,45 +1,24 @@
 const jwt = require('jsonwebtoken');
+const { sendUnauthorized } = require('../helpers/response');
 
 const authMiddleware = (req, res, next) => {
   try {
-    // Get token from cookie
-    const token = req.cookies.token;
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
 
     if (!token) {
-      return res.status(401).json({ 
-        success: false, 
-        message: 'Access denied. No token provided.' 
-      });
-    }
-
-    // Verify token
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    req.user = decoded;
-    next();
-  } catch (error) {
-    return res.status(401).json({ 
-      success: false, 
-      message: 'Invalid or expired token.' 
-    });
-  }
-};
-
-// Middleware for page routes (redirects to login)
-const authPage = (req, res, next) => {
-  try {
-    const token = req.cookies.token;
-
-    if (!token) {
-      return res.redirect('/login');
+      return sendUnauthorized(res);
     }
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    req.user = decoded;
+    req.user = {
+      id: decoded.user_id,
+      email: decoded.email
+    };
     next();
-  } catch (error) {
-    res.clearCookie('token');
-    return res.redirect('/login');
+  } catch (_error) {
+    return sendUnauthorized(res);
   }
 };
 
-module.exports = { authMiddleware, authPage };
+module.exports = { authMiddleware };

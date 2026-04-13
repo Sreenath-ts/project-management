@@ -1,46 +1,41 @@
-const Project = require('../models/Project');
-const User = require('../models/User');
-const { sendSuccess, sendError } = require('../helpers/response');
+const { sendJson, sendForbidden, sendNotFound } = require('../helpers/response');
+const {
+  listAccessibleProjects,
+  findProjectById,
+  hasProjectTaskAccess,
+  createProject: createProjectRecord,
+  updateProject: updateProjectRecord,
+  deleteProject: deleteProjectRecord,
+  getProjectStats: getProjectStatsData
+} = require('../models/projectModel');
+const { listProjectTasks } = require('../models/taskModel');
 
 // Get all projects for current user
 exports.getAllProjects = async (req, res) => {
   try {
-    const projects = await Project.findByUserId(req.user.id, req.user.role === 'admin');
-    sendSuccess(res, { projects });
-  } catch (error) {
-    console.error('Get projects error:', error);
-    sendError(res, 'Error fetching projects.', 500, error);
+    const { page, limit } = req.query;
+    const result = await listAccessibleProjects({ userId: req.user.id, page, limit });
+    return sendJson(res, 200, result);
+  } catch (_error) {
+    return sendJson(res, 500, { error: 'internal server error' });
   }
 };
 
 // Get single project
 exports.getProject = async (req, res) => {
   try {
-    const projectId = req.params.id;
-    
-    const hasAccess = await Project.hasAccess(projectId, req.user.id, req.user.role);
-    
-    if (!hasAccess) {
-      return sendError(res, 'Access denied. You are not assigned to this project.', 403);
-    }
+    const { id } = req.params;
+    const project = await findProjectById(id);
+    if (!project) return sendNotFound(res);
 
-    const project = await Project.findById(projectId);
-    
-    if (!project) {
-      return sendError(res, 'Project not found.', 404);
-    }
+    const hasAccessViaTask = await hasProjectTaskAccess(id, req.user.id);
+    const hasAccess = project.owner_id === req.user.id || hasAccessViaTask;
+    if (!hasAccess) return sendForbidden(res);
 
-    const members = await Project.getMembers(projectId);
-
-    sendSuccess(res, {
-      project: {
-        ...project,
-        members
-      }
-    });
-  } catch (error) {
-    console.error('Get project error:', error);
-    sendError(res, 'Error fetching project.', 500, error);
+    const tasks = await listProjectTasks(id);
+    return sendJson(res, 200, { ...project, tasks });
+  } catch (_error) {
+    return sendJson(res, 500, { error: 'internal server error' });
   }
 };
 
@@ -48,99 +43,59 @@ exports.getProject = async (req, res) => {
 exports.createProject = async (req, res) => {
   try {
     const { name, description } = req.body;
-
-    if (!name || !name.trim()) {
-      return sendError(res, 'Project name is required.', 400);
-    }
-
-    const project = await Project.create({
+    const project = await createProjectRecord({
       name,
-      description,
-      created_by: req.user.id
+      description: description || null,
+      ownerId: req.user.id
     });
-
-    sendSuccess(res, { project }, 'Project created successfully.', 201);
-  } catch (error) {
-    console.error('Create project error:', error);
-    sendError(res, 'Error creating project.', 500, error);
+    return sendJson(res, 201, project);
+  } catch (_error) {
+    return sendJson(res, 500, { error: 'internal server error' });
   }
 };
 
-// Delete project
+exports.updateProject = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { name, description } = req.body;
+    const project = await findProjectById(id);
+    if (!project) return sendNotFound(res);
+    if (project.owner_id !== req.user.id) return sendForbidden(res);
+    const updated = await updateProjectRecord({
+      id,
+      name: name || null,
+      description: description ?? null
+    });
+    return sendJson(res, 200, updated);
+  } catch (_error) {
+    return sendJson(res, 500, { error: 'internal server error' });
+  }
+};
+
 exports.deleteProject = async (req, res) => {
   try {
-    const project = await Project.delete(req.params.id);
-    
-    if (!project) {
-      return sendError(res, 'Project not found.', 404);
-    }
-
-    sendSuccess(res, { project }, 'Project deleted successfully.');
-  } catch (error) {
-    console.error('Delete project error:', error);
-    sendError(res, 'Error deleting project.', 500, error);
+    const { id } = req.params;
+    const project = await findProjectById(id);
+    if (!project) return sendNotFound(res);
+    if (project.owner_id !== req.user.id) return sendForbidden(res);
+    await deleteProjectRecord(id);
+    return res.status(204).send();
+  } catch (_error) {
+    return sendJson(res, 500, { error: 'internal server error' });
   }
 };
 
-// Assign member to project
-exports.assignMember = async (req, res) => {
+exports.getProjectStats = async (req, res) => {
   try {
-    const { userId } = req.body;
-    const projectId = req.params.id;
-
-    if (!userId) {
-      return sendError(res, 'User ID is required.', 400);
-    }
-
-    const project = await Project.findById(projectId);
-    if (!project) {
-      return sendError(res, 'Project not found.', 404);
-    }
-
-    const user = await User.findById(userId);
-    if (!user) {
-      return sendError(res, 'User not found.', 404);
-    }
-
-    await Project.assignMember(projectId, userId);
-
-    sendSuccess(res, {}, 'Member assigned to project successfully.');
-  } catch (error) {
-    console.error('Assign member error:', error);
-    sendError(res, 'Error assigning member to project.', 500, error);
-  }
-};
-
-// Remove member from project
-exports.removeMember = async (req, res) => {
-  try {
-    const { id: projectId, userId } = req.params;
-
-    await Project.removeMember(projectId, userId);
-
-    sendSuccess(res, {}, 'Member removed from project successfully.');
-  } catch (error) {
-    console.error('Remove member error:', error);
-    sendError(res, 'Error removing member from project.', 500, error);
-  }
-};
-
-// Get project members
-exports.getMembers = async (req, res) => {
-  try {
-    const projectId = req.params.id;
-    
-    const hasAccess = await Project.hasAccess(projectId, req.user.id, req.user.role);
-    
-    if (!hasAccess) {
-      return sendError(res, 'Access denied.', 403);
-    }
-
-    const members = await Project.getMembers(projectId);
-
-    sendSuccess(res, { members });
-  } catch (error) {
-    console.error('Get members error:', error);
-    sendError(res, 'Error fetching project members.', 500, error);
+    const { id } = req.params;
+    const project = await findProjectById(id);
+    if (!project) return sendNotFound(res);
+    const hasAccessViaTask = await hasProjectTaskAccess(id, req.user.id);
+    const hasAccess = project.owner_id === req.user.id || hasAccessViaTask;
+    if (!hasAccess) return sendForbidden(res);
+    const stats = await getProjectStatsData(id);
+    return sendJson(res, 200, { project_id: id, ...stats });
+  } catch (_error) {
+    return sendJson(res, 500, { error: 'internal server error' });
   }
 };

@@ -1,59 +1,32 @@
 const jwt = require('jsonwebtoken');
-const User = require('../models/User');
-const { sendSuccess, sendError } = require('../helpers/response');
+const bcrypt = require('bcrypt');
+const { sendJson, sendUnauthorized } = require('../helpers/response');
+const { createUser, findUserByEmail } = require('../models/userModel');
 
 // Register user
 exports.register = async (req, res) => {
   try {
-    const { email, password, name, role } = req.body;
+    const { name, email, password } = req.body;
+    const normalizedEmail = email;
+    const hash = await bcrypt.hash(password, 12);
 
-    // Validate required fields
-    if (!email || !email.trim()) {
-      return sendError(res, 'Email is required.', 400);
-    }
+    const user = await createUser({
+      name,
+      email: normalizedEmail,
+      passwordHash: hash
+    });
+    const token = jwt.sign(
+      { user_id: user.id, email: user.email },
+      process.env.JWT_SECRET,
+      { expiresIn: '24h' }
+    );
 
-    if (!password || !password.trim()) {
-      return sendError(res, 'Password is required.', 400);
-    }
-
-    if (!name || !name.trim()) {
-      return sendError(res, 'Name is required.', 400);
-    }
-
-    // Validate email format
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email.trim())) {
-      return sendError(res, 'Invalid email format.', 400);
-    }
-
-    // Validate password length
-    if (password.length < 6) {
-      return sendError(res, 'Password must be at least 6 characters long.', 400);
-    }
-
-    const existingUser = await User.findByEmail(email.trim());
-    if (existingUser) {
-      return sendError(res, 'User with this email already exists.', 400);
-    }
-
-    const user = await User.create({
-       email:email.trim().toLowerCase(), 
-       password, 
-       name, 
-       role: role || 'member' 
-      });
-
-    sendSuccess(res, {
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        role: user.role
-      }
-    }, 'User registered successfully.', 201);
+    return sendJson(res, 201, { token, user });
   } catch (error) {
-    console.error('Register error:', error);
-    sendError(res, 'Error registering user.', 500, error);
+    if (error.code === '23505') {
+      return sendJson(res, 400, { error: 'validation failed', fields: { email: 'already exists' } });
+    }
+    return sendJson(res, 500, { error: 'internal server error' });
   }
 };
 
@@ -61,71 +34,26 @@ exports.register = async (req, res) => {
 exports.login = async (req, res) => {
   try {
     const { email, password } = req.body;
+    const normalizedEmail = email;
+    const user = await findUserByEmail(normalizedEmail);
+    if (!user) return sendUnauthorized(res);
 
-    if (!email || !password) {
-      return sendError(res, 'Email and password are required.', 400);
-    }
-
-    const user = await User.findByEmail(email);
-    if (!user) {
-      return sendError(res, 'Invalid email or password.', 401);
-    }
-
-    const isValidPassword = await User.comparePassword(password, user.password);
-    if (!isValidPassword) {
-      return sendError(res, 'Invalid email or password.', 401);
-    }
+    const valid = await bcrypt.compare(password, user.password);
+    if (!valid) return sendUnauthorized(res);
 
     const token = jwt.sign(
-      { id: user.id, email: user.email, role: user.role },
+      { user_id: user.id, email: user.email },
       process.env.JWT_SECRET,
       { expiresIn: '24h' }
     );
-
-    res.cookie('token', token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      maxAge: 24 * 60 * 60 * 1000
+    return sendJson(res, 200, {
+      token,
+      user: { id: user.id, name: user.name, email: user.email, created_at: user.created_at }
     });
-
-    sendSuccess(res, {
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        role: user.role
-      }
-    }, 'Login successful.');
   } catch (error) {
-    console.error('Login error:', error);
-    sendError(res, 'Error logging in.', 500, error);
+    return sendJson(res, 500, { error: 'internal server error' });
   }
 };
 
-// Logout user
-exports.logout = (req, res) => {
-  res.clearCookie('token');
-  sendSuccess(res, {}, 'Logout successful.');
-};
-
-// Get current user
-exports.getCurrentUser = async (req, res) => {
-  try {
-    const token = req.cookies.token;
-    
-    if (!token) {
-      return sendError(res, 'Not authenticated.', 401);
-    }
-
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    const user = await User.findById(decoded.id);
-
-    if (!user) {
-      return sendError(res, 'User not found.', 404);
-    }
-
-    sendSuccess(res, { user });
-  } catch (error) {
-    sendError(res, 'Invalid token.', 401, error);
-  }
-};
+exports.logout = (_req, res) => sendJson(res, 200, { ok: true });
+exports.getCurrentUser = (_req, res) => sendJson(res, 404, { error: 'not found' });

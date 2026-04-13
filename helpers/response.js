@@ -1,27 +1,17 @@
-// Helper functions for sending consistent API responses
+const sendJson = (res, statusCode, payload) => res.status(statusCode).json(payload);
 
-const sendSuccess = (res, data = {}, message = 'Success', statusCode = 200) => {
-  return res.status(statusCode).json({
-    success: true,
-    message,
-    ...data
-  });
+const sendValidationError = (res, fields) => {
+  return sendJson(res, 400, { error: 'validation failed', fields });
 };
 
-const sendError = (res, message = 'An error occurred', statusCode = 500, error = null) => {
-  const response = {
-    success: false,
-    message
-  };
-
-  if (error && process.env.NODE_ENV === 'development') {
-    response.error = error.message;
-  }
-
-  return res.status(statusCode).json(response);
-};
+const sendUnauthorized = (res) => sendJson(res, 401, { error: 'unauthorized' });
+const sendForbidden = (res) => sendJson(res, 403, { error: 'forbidden' });
+const sendNotFound = (res) => sendJson(res, 404, { error: 'not found' });
 
 module.exports = {
-  sendSuccess,
-  sendError
+  sendJson,
+  sendValidationError,
+  sendUnauthorized,
+  sendForbidden,
+  sendNotFound
 };

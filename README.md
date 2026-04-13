@@ -1,101 +1,110 @@
-# Project Management System
+# TaskFlow Backend (Express + PostgreSQL)
 
-A simple project management application with authentication and role-based access control.
+## 1) Overview
+This repository contains the backend implementation for the TaskFlow assignment.  
+It provides JWT-based authentication, project management, task management, role-safe access control, migration-based PostgreSQL schema management, and Dockerized local setup.
 
-## Features
-
-- User registration and login
-- Admin and Member roles
-- Project management (Admin only)
-- Task management
-- Task status tracking (Todo → In Progress → Done)
-
-## Tech Stack
-
+Tech stack:
 - Node.js + Express
-- PostgreSQL
-- EJS + jQuery
-- JWT authentication
+- PostgreSQL (`pg`)
+- JWT (`jsonwebtoken`)
+- Password hashing with bcrypt (cost `12`)
+- Schema validation with Zod
+- Docker + Docker Compose
 
-## Quick Start
+## 2) Architecture Decisions
+- **Thin controllers, model-driven DB access**: controllers handle request/response flow; all SQL is isolated in `models/`.
+- **Migration-first schema**: no runtime auto-create; schema is managed through SQL migration files with explicit up/down support.
+- **Validation middleware**: request validation is centralized in reusable middleware and Zod schemas for consistency and cleaner controllers.
+- **JSON-only API contract**: all endpoints return JSON and use consistent error envelopes per assignment.
+- **Auth and permission boundaries**:
+  - Authentication (`401`) is separated from authorization (`403`).
+  - Project and task ownership checks are enforced server-side.
+- **Operational simplicity**: migrations and seeding run automatically at container startup for a zero-manual-step Docker flow.
 
-### 1. Install Dependencies
+Tradeoffs:
+- No ORM used to keep SQL explicit and easy to review.
+- Integration tests are not yet implemented (documented below in section 7).
+
+## 3) Running Locally
+Prerequisite: Docker Desktop (or Docker Engine + Compose plugin).
+
+```bash
+git clone <your-repository-url>
+cd project-management-v2
+cp .env.example .env
+docker compose up --build
+```
+
+API base URL:
+
+```text
+http://localhost:3000
+```
+
+## 4) Running Migrations
+Migrations run automatically when the API container starts.
+
+Manual commands (non-Docker):
+
 ```bash
 npm install
+npm run migrate
 ```
 
-### 2. Setup Database
+Available scripts:
+
 ```bash
-# Create database
-psql -U postgres
-CREATE DATABASE project_management;
-\q
+npm run migrate
+npm run migrate:down
+npm run seed
+npm run start:local
 ```
 
-### 3. Configure Environment
-Edit `.env` file:
-```
-DB_PASSWORD=your_password
-JWT_SECRET=your_secret_key
-```
+`start:local` runs migration + seed + app startup in sequence.
 
-### 4. Run Application
-```bash
-npm start
+## 5) Test Credentials
+Seeded test account:
+
+```text
+Email:    test@example.com
+Password: password123
 ```
 
-Visit: http://localhost:3000
+## 6) API Reference
+### Authentication
+- `POST /auth/register`
+- `POST /auth/login`
 
-## How to Use
+### Projects
+- `GET /projects?page=1&limit=20`
+- `POST /projects`
+- `GET /projects/:id`
+- `PATCH /projects/:id`
+- `DELETE /projects/:id`
+- `GET /projects/:id/stats`
 
-### First Time Setup
-1. Go to http://localhost:3000/register
-2. Create an admin account
-3. Create a member account
-4. Login as admin to create projects
-5. Assign members to projects
-6. Start creating tasks!
+### Tasks
+- `GET /projects/:id/tasks?status=todo&assignee=<uuid>&page=1&limit=20`
+- `POST /projects/:id/tasks`
+- `PATCH /tasks/:id`
+- `DELETE /tasks/:id`
 
-### Admin Features
-- Create/delete projects
-- Assign members to projects
-- View all projects
-- Full task management
+### Error format
+- Validation error (`400`)
+  - `{ "error": "validation failed", "fields": { "fieldName": "message" } }`
+- Unauthenticated (`401`)
+  - `{ "error": "unauthorized" }`
+- Forbidden (`403`)
+  - `{ "error": "forbidden" }`
+- Not found (`404`)
+  - `{ "error": "not found" }`
 
-### Member Features
-- View assigned projects
-- Create tasks
-- Update task status
-- Collaborate with team
+Postman collection:
+- `postman/taskflow-backend.postman_collection.json`
 
-## Task Status Rules
-
-Valid transitions:
-- Todo → In Progress ✓
-- In Progress → Done ✓
-- In Progress → Todo ✓
-
-Invalid transitions:
-- Todo → Done ✗
-- Done → anything ✗
-
-## Database Tables
-
-- **users** - User accounts with roles
-- **projects** - Project information
-- **project_members** - Project assignments
-- **tasks** - Tasks with status
-
-## Security
-
-- bcrypt password hashing
-- JWT tokens in httpOnly cookies
-- Role-based authorization
-- Input validation
-
-## Development
-
-To run in development mode with auto-reload:
-```bash
-npm run dev
-```
+## 7) What I'd Do With More Time
+- Add at least 3 integration tests (auth and task permission flows).
+- Add CI pipeline with migration verification + tests on pull requests.
+- Add richer API docs with concrete request/response examples for every endpoint.
+- Add performance indexes based on query plans from realistic data volumes.

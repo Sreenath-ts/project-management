@@ -1,170 +1,103 @@
-const Task = require('../models/Task');
-const Project = require('../models/Project');
-const { sendSuccess, sendError } = require('../helpers/response');
+const { sendJson, sendForbidden, sendNotFound } = require('../helpers/response');
+const { findProjectById } = require('../models/projectModel');
+const {
+  listTasksByProject,
+  findTaskById,
+  hasProjectTaskAccess,
+  createTask,
+  updateTaskById,
+  deleteTaskById
+} = require('../models/taskModel');
 
 // Get all tasks for a project
 exports.getProjectTasks = async (req, res) => {
   try {
-    const { projectId } = req.params;
+    const projectId = req.params.id || req.params.projectId;
+    const { status, assignee, page, limit } = req.query;
+    const project = await findProjectById(projectId);
+    if (!project) return sendNotFound(res);
 
-    const hasAccess = await Project.hasAccess(projectId, req.user.id, req.user.role);
-    
-    if (!hasAccess) {
-      return sendError(res, 'Access denied. You are not assigned to this project.', 403);
+    const canViewViaTask = await hasProjectTaskAccess(projectId, req.user.id);
+    if (project.owner_id !== req.user.id && !canViewViaTask) {
+      return sendForbidden(res);
     }
 
-    const tasks = await Task.findByProjectId(projectId);
-
-    sendSuccess(res, { tasks });
-  } catch (error) {
-    console.error('Get tasks error:', error);
-    sendError(res, 'Error fetching tasks.', 500, error);
+    const result = await listTasksByProject({ projectId, status, assignee, page, limit });
+    return sendJson(res, 200, result);
+  } catch (_error) {
+    return sendJson(res, 500, { error: 'internal server error' });
   }
 };
 
 // Create task
 exports.createTask = async (req, res) => {
   try {
-    const { projectId } = req.params;
-    const { title, description } = req.body;
-
-    if (!title || !title.trim()) {
-      return sendError(res, 'Task title is required.', 400);
+    const projectId = req.params.id || req.params.projectId;
+    const assigneeInput = req.body.assignee_id ?? req.body.assignee ?? null;
+    const { title, description, status, priority, due_date } = req.body;
+    const project = await findProjectById(projectId);
+    if (!project) return sendNotFound(res);
+    if (project.owner_id !== req.user.id) {
+      const hasAccessViaTask = await hasProjectTaskAccess(projectId, req.user.id);
+      if (!hasAccessViaTask) return sendForbidden(res);
     }
 
-    const hasAccess = await Project.hasAccess(projectId, req.user.id, req.user.role);
-    
-    if (!hasAccess) {
-      return sendError(res, 'Access denied. You are not assigned to this project.', 403);
-    }
-
-    const task = await Task.create({
-      project_id: projectId,
+    const task = await createTask({
       title,
-      description,
-      created_by: req.user.id
+      description: description || null,
+      status: status || 'todo',
+      priority: priority || 'medium',
+      projectId,
+      assigneeId: assigneeInput,
+      dueDate: due_date || null,
+      createdBy: req.user.id
     });
-
-    sendSuccess(res, { task }, 'Task created successfully.', 201);
-  } catch (error) {
-    console.error('Create task error:', error);
-    sendError(res, 'Error creating task.', 500, error);
+    return sendJson(res, 201, task);
+  } catch (_error) {
+    return sendJson(res, 500, { error: 'internal server error' });
   }
 };
 
-// Get single task
-exports.getTask = async (req, res) => {
-  try {
-    const task = await Task.findById(req.params.id);
-    
-    if (!task) {
-      return sendError(res, 'Task not found.', 404);
-    }
-
-    const hasAccess = await Project.hasAccess(task.project_id, req.user.id, req.user.role);
-    
-    if (!hasAccess) {
-      return sendError(res, 'Access denied.', 403);
-    }
-
-    sendSuccess(res, { task });
-  } catch (error) {
-    console.error('Get task error:', error);
-    sendError(res, 'Error fetching task.', 500, error);
-  }
-};
-
-// Update task status
-exports.updateTaskStatus = async (req, res) => {
-  try {
-    const { status } = req.body;
-    const taskId = req.params.id;
-
-    if (!status) {
-      return sendError(res, 'Status is required.', 400);
-    }
-
-    const validStatuses = ['todo', 'in_progress', 'done'];
-    if (!validStatuses.includes(status)) {
-      return sendError(res, 'Invalid status. Must be one of: todo, in_progress, done.', 400);
-    }
-
-    const task = await Task.findById(taskId);
-    
-    if (!task) {
-      return sendError(res, 'Task not found.', 404);
-    }
-
-    const hasAccess = await Project.hasAccess(task.project_id, req.user.id, req.user.role);
-    
-    if (!hasAccess) {
-      return sendError(res, 'Access denied. You are not assigned to this project.', 403);
-    }
-
-    const updatedTask = await Task.updateStatus(taskId, status);
-
-    sendSuccess(res, { task: updatedTask }, 'Task status updated successfully.');
-  } catch (error) {
-    console.error('Update task status error:', error);
-    
-    if (error.message.includes('Invalid status transition')) {
-      return sendError(res, error.message, 400);
-    }
-
-    sendError(res, 'Error updating task status.', 500, error);
-  }
-};
-
-// Update task details
 exports.updateTask = async (req, res) => {
   try {
-    const { title, description } = req.body;
-    const taskId = req.params.id;
-
-    const task = await Task.findById(taskId);
-    
-    if (!task) {
-      return sendError(res, 'Task not found.', 404);
+    const { id } = req.params;
+    const allowed = ['title', 'description', 'status', 'priority', 'assignee_id', 'assignee', 'due_date'];
+    const updates = {};
+    for (const key of allowed) {
+      if (Object.prototype.hasOwnProperty.call(req.body, key)) {
+        updates[key] = req.body[key];
+      }
     }
-
-    const hasAccess = await Project.hasAccess(task.project_id, req.user.id, req.user.role);
-    
-    if (!hasAccess) {
-      return sendError(res, 'Access denied.', 403);
+    if (Object.prototype.hasOwnProperty.call(updates, 'assignee') && !Object.prototype.hasOwnProperty.call(updates, 'assignee_id')) {
+      updates.assignee_id = updates.assignee;
     }
+    const task = await findTaskById(id);
+    if (!task) return sendNotFound(res);
 
-    const updatedTask = await Task.update(taskId, { 
-      title: title || task.title, 
-      description: description !== undefined ? description : task.description 
-    });
+    const project = await findProjectById(task.project_id);
+    if (!project) return sendNotFound(res);
+    const canEdit = project.owner_id === req.user.id || task.assignee_id === req.user.id || task.created_by === req.user.id;
+    if (!canEdit) return sendForbidden(res);
 
-    sendSuccess(res, { task: updatedTask }, 'Task updated successfully.');
-  } catch (error) {
-    console.error('Update task error:', error);
-    sendError(res, 'Error updating task.', 500, error);
+    const updatedTask = await updateTaskById(id, updates);
+    return sendJson(res, 200, updatedTask);
+  } catch (_error) {
+    return sendJson(res, 500, { error: 'internal server error' });
   }
 };
 
-// Delete task
 exports.deleteTask = async (req, res) => {
   try {
-    const task = await Task.findById(req.params.id);
-    
-    if (!task) {
-      return sendError(res, 'Task not found.', 404);
-    }
-
-    const hasAccess = await Project.hasAccess(task.project_id, req.user.id, req.user.role);
-    
-    if (!hasAccess) {
-      return sendError(res, 'Access denied.', 403);
-    }
-
-    await Task.delete(req.params.id);
-
-    sendSuccess(res, {}, 'Task deleted successfully.');
-  } catch (error) {
-    console.error('Delete task error:', error);
-    sendError(res, 'Error deleting task.', 500, error);
+    const { id } = req.params;
+    const task = await findTaskById(id);
+    if (!task) return sendNotFound(res);
+    const project = await findProjectById(task.project_id);
+    if (!project) return sendNotFound(res);
+    const canDelete = project.owner_id === req.user.id || task.created_by === req.user.id;
+    if (!canDelete) return sendForbidden(res);
+    await deleteTaskById(id);
+    return res.status(204).send();
+  } catch (_error) {
+    return sendJson(res, 500, { error: 'internal server error' });
   }
 };

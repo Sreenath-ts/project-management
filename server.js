@@ -1,57 +1,48 @@
 const express = require('express');
-const cookieParser = require('cookie-parser');
-const path = require('path');
 require('dotenv').config();
-
-const initDB = require('./config/initDB');
-
+const pool = require('./config/db');
+const {runMigrations} = require('./config/migrate');
+const logger = require('./config/logger');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// Middleware
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
-app.use(cookieParser());
-app.use(express.static(path.join(__dirname, 'public')));
 
-// View engine setup
-app.set('view engine', 'ejs');
-app.set('views', path.join(__dirname, 'views'));
+app.use('/auth', require('./routes/auth'));
+app.use('/projects', require('./routes/projects'));
+app.use('/', require('./routes/tasks'));
 
-// Routes
-app.use('/', require('./routes/views'));
-app.use('/api/auth', require('./routes/auth'));
-app.use('/api/users', require('./routes/users'));
-app.use('/api/projects', require('./routes/projects'));
-app.use('/api', require('./routes/tasks'));
-
-// Error handling
 app.use((req, res) => {
-  res.status(404).send('Page not found');
+  res.status(404).json({ error: 'not found' });
 });
 
 app.use((err, req, res, next) => {
-  console.error(err.stack);
-  res.status(500).send('Something went wrong!');
+  logger.error('request_error', { error: err.message, path: req.path, method: req.method });
+  res.status(500).json({ error: 'internal server error' });
 });
 
-// Initialize database and start server
 async function startServer() {
   try {
-    await initDB();
-    
-    app.listen(PORT, () => {
-      console.log(`
-╔════════════════════════════════════════════╗
-║  Project Management System                 ║
-║  Server running on port ${PORT}              ║
-║  http://localhost:${PORT}                   ║
-╚════════════════════════════════════════════╝
-      `);
+    await runMigrations();
+    const server = app.listen(PORT, () => {
+      logger.info('server_started', { port: PORT });
     });
+
+    const shutdown = async () => {
+      logger.info('server_shutdown_signal');
+      server.close(async () => {
+        await pool.end();
+        logger.info('server_stopped');
+        process.exit(0);
+      });
+    };
+
+    process.on('SIGTERM', shutdown);
+    process.on('SIGINT', shutdown);
   } catch (error) {
-    console.error('Failed to start server:', error);
+    logger.error('startup_failed', { error: error.message });
     process.exit(1);
   }
 }
