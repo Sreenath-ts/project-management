@@ -9,4 +9,4 @@ ENV NODE_ENV=production
 COPY --from=builder /app/node_modules ./node_modules
 COPY . .
 EXPOSE 3000
-CMD ["sh", "-c", "node scripts/migrate.js && node scripts/seed.js && node server.js"]
+CMD ["sh", "-c", "npm run migrate && npm run seed && npm run start"]

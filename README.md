@@ -31,7 +31,7 @@ Prerequisite: Docker Desktop (or Docker Engine + Compose plugin).
 
 ```bash
 git clone <your-repository-url>
-cd project-management-v2
+cd taskflow
 cp .env.example .env
 docker compose up --build
 ```
